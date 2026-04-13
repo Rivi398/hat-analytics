@@ -13,9 +13,9 @@
   .login-box p { font-size: 13px; color: #888; margin-bottom: 24px; }
   .login-box input { width: 100%; border: 1px solid #ddd; border-radius: 8px; padding: 10px 14px; font-size: 14px; outline: none; margin-bottom: 12px; font-family: monospace; }
   .login-box button { width: 100%; background: #111; color: #fff; border: none; border-radius: 8px; padding: 12px; font-size: 14px; cursor: pointer; }
-  .login-box .err { color: #e24b4a; font-size: 13px; margin-top: 8px; display: none; }
+  .err { color: #e24b4a; font-size: 13px; margin-top: 8px; display: none; }
   .app { display: none; }
-  .header { background: #111; color: #fff; padding: 16px 32px; display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+  .header { background: #111; color: #fff; padding: 16px 32px; display: flex; align-items: center; justify-content: space-between; }
   .header-left { display: flex; align-items: center; gap: 10px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; }
   .header h1 { font-size: 16px; font-weight: 500; }
@@ -32,14 +32,13 @@
   .badge { font-size: 11px; padding: 3px 8px; border-radius: 20px; flex-shrink: 0; }
   .badge.user { background: #111; color: #fff; }
   .badge.assistant { background: #f0f0f0; color: #555; }
-  .msg-text { font-size: 13px; line-height: 1.5; flex: 1; }
+  .msg-text { font-size: 13px; line-height: 1.5; flex: 1; word-break: break-word; }
   .msg-meta { font-size: 11px; color: #bbb; flex-shrink: 0; white-space: nowrap; }
   .top-q { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 0.5px solid #f0f0f0; font-size: 13px; gap: 12px; }
   .top-q:last-child { border-bottom: none; }
   .top-q-cnt { background: #f0f0f0; border-radius: 20px; padding: 2px 10px; font-size: 12px; color: #555; flex-shrink: 0; }
-  .loading { text-align: center; padding: 60px; color: #aaa; font-size: 14px; }
+  .empty { color: #aaa; font-size: 13px; padding: 8px 0; }
   .refresh { background: transparent; border: 1px solid #ddd; border-radius: 8px; padding: 6px 14px; font-size: 12px; cursor: pointer; color: #555; margin-left: auto; display: block; margin-bottom: 12px; }
-  .site-badge { background: #e6f1fb; color: #185fa5; border-radius: 20px; padding: 2px 8px; font-size: 11px; flex-shrink: 0; }
 </style>
 </head>
 <body>
@@ -56,15 +55,12 @@
 
 <div class="app" id="app">
   <div class="header">
-    <div class="header-left">
-      <div class="dot"></div>
-      <h1>Chat Analytics</h1>
-    </div>
+    <div class="header-left"><div class="dot"></div><h1>Chat Analytics</h1></div>
     <button class="logout" onclick="doLogout()">Выйти</button>
   </div>
   <div class="container">
     <button class="refresh" onclick="loadData()">↻ Обновить</button>
-    <div id="content"><div class="loading">Загрузка...</div></div>
+    <div id="content"></div>
   </div>
 </div>
 
@@ -72,40 +68,64 @@
 const WORKER = 'https://royal-flower-6941.sergey-cheberko.workers.dev/analytics';
 let apiKey = '';
 
+function renderData(data) {
+  document.getElementById('content').innerHTML = `
+    <div class="cards">
+      <div class="card"><div class="card-label">Всего сообщений</div><div class="card-value">${data.total || 0}</div></div>
+      <div class="card"><div class="card-label">Уникальных сессий</div><div class="card-value">${data.sessions || 0}</div></div>
+      <div class="card"><div class="card-label">Сегодня</div><div class="card-value">${data.today || 0}</div></div>
+    </div>
+    <div class="section">
+      <h2>Топ вопросов</h2>
+      ${data.topQ && data.topQ.length
+        ? data.topQ.map(q => `<div class="top-q"><span>${q.message}</span><span class="top-q-cnt">${q.cnt}x</span></div>`).join('')
+        : '<div class="empty">Пока нет данных</div>'}
+    </div>
+    <div class="section">
+      <h2>Последние диалоги</h2>
+      ${data.recent && data.recent.length
+        ? data.recent.map(r => `
+          <div class="msg-row">
+            <span class="badge ${r.role}">${r.role === 'user' ? 'Клиент' : 'Бот'}</span>
+            <span class="msg-text">${r.message}</span>
+            <span class="msg-meta">${r.created_at}</span>
+          </div>`).join('')
+        : '<div class="empty">Пока нет данных</div>'}
+    </div>`;
+}
+
+function showApp() {
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+}
+
 async function doLogin() {
   const key = document.getElementById('keyInput').value.trim();
   if (!key) return;
-  apiKey = key;
   const err = document.getElementById('loginErr');
   err.style.display = 'none';
   try {
     const r = await fetch(WORKER, { headers: { 'x-admin-key': key } });
-    if (r.status === 401) { err.style.display = 'block'; apiKey = ''; return; }
-    const html = await r.text();
+    if (r.status === 401) { err.style.display = 'block'; return; }
+    const data = await r.json();
+    apiKey = key;
     sessionStorage.setItem('chat_key', key);
-    showApp(html);
+    showApp();
+    renderData(data);
   } catch(e) {
     err.style.display = 'block';
-    apiKey = '';
   }
 }
 
 async function loadData() {
-  document.getElementById('content').innerHTML = '<div class="loading">Загрузка...</div>';
+  document.getElementById('content').innerHTML = '<div style="text-align:center;padding:40px;color:#aaa">Загрузка...</div>';
   try {
     const r = await fetch(WORKER, { headers: { 'x-admin-key': apiKey } });
-    const html = await r.text();
-    showApp(html);
-  } catch(e) {}
-}
-
-function showApp(html) {
-  document.getElementById('loginScreen').style.display = 'none';
-  document.getElementById('app').style.display = 'block';
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
-  const container = doc.querySelector('.container');
-  if (container) document.getElementById('content').innerHTML = container.innerHTML;
+    const data = await r.json();
+    renderData(data);
+  } catch(e) {
+    document.getElementById('content').innerHTML = '<div style="color:#e24b4a;padding:20px">Ошибка загрузки</div>';
+  }
 }
 
 function doLogout() {
@@ -117,7 +137,11 @@ function doLogout() {
 }
 
 const saved = sessionStorage.getItem('chat_key');
-if (saved) { apiKey = saved; document.getElementById('keyInput').value = saved; doLogin(); }
+if (saved) {
+  apiKey = saved;
+  document.getElementById('keyInput').value = saved;
+  doLogin();
+}
 </script>
 </body>
 </html>
